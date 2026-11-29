@@ -54,6 +54,21 @@ class ChannelItemsUpdaterJobTest < ActiveJob::TestCase
     ChannelItemsUpdaterJob.perform_now(channel_id: @channel.id)
   end
 
+  test "UTF-8 と自称しつつ不正なバイト列を含むフィードでも、Sentry に送らず記事を取り込む (#929)" do
+    body = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>t\xFF</title><link>https://example.com/</link>" \
+           "<item><title>記事</title><link>https://example.com/p/1</link><pubDate>Thu, 26 Nov 2026 16:00:00 GMT</pubDate></item>" \
+           "</channel></rss>".dup.force_encoding("UTF-8")
+    Httpc.stubs(:get_with_redirect_info).returns({ body: body, final_url: @channel.feed_url, redirected: false })
+    OpenGraph.stubs(:new).returns(OpenStruct.new(image: nil))
+    Channel.any_instance.stubs(:sleep)
+    Sentry.expects(:capture_exception).never
+    Sentry.expects(:capture_message).never
+
+    ChannelItemsUpdaterJob.perform_now(channel_id: @channel.id)
+
+    assert_equal [ "https://example.com/p/1" ], @channel.items.pluck(:url)
+  end
+
   test "アプリのバグらしい例外は Sentry に送る" do
     Channel.any_instance.stubs(:update_info).raises(NoMethodError)
     Channel.any_instance.stubs(:fetch_and_save_items)
