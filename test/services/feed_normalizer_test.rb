@@ -251,18 +251,39 @@ class FeedNormalizerTest < ActiveSupport::TestCase
     assert_includes result[:applied_filters], "HtmlEntityFixer"
   end
 
-  test "UTF-8 と自称しつつ不正なバイト列を含む本文では pre-parse フィルタを適用しない (Sentry も飛ばない)" do
+  test "UTF-8 と自称しつつ不正なバイト列を含む本文でも、不正なバイト列を除いてパースする (#929)" do
+    xml = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>t\xFF</title>" \
+          "<link>https://example.com/</link><item><title>記事\xFE</title><link>https://example.com/p/1</link></item>" \
+          "</channel></rss>".dup.force_encoding("UTF-8")
+    assert_not xml.valid_encoding?
+
+    Sentry.expects(:capture_exception).never
+
+    result = FeedNormalizer.normalize_and_parse(xml, "https://example.com/feed.xml")
+
+    assert_equal "t", result[:feed].title
+    assert_equal "記事", result[:feed].entries.first.title
+  end
+
+  test "BINARY の本文に不正なバイト列があっても、除いてパースする" do
+    xml = "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>テスト\xFF</title>" \
+          "<link>https://example.com/</link></channel></rss>".b
+
+    result = FeedNormalizer.normalize_and_parse(xml, "https://example.com/feed.xml")
+
+    assert_equal "テスト", result[:feed].title
+  end
+
+  test "エンコーディングが不正な文字列には pre-parse フィルタを適用しない (Sentry も飛ばない)" do
     xml = "<rss>\xFF</rss>".dup.force_encoding("UTF-8")
     assert_not xml.valid_encoding?
 
     Sentry.expects(:capture_exception).never
 
-    begin
-      FeedNormalizer.normalize_and_parse(xml, "https://example.com/feed.xml")
-    rescue StandardError
-      # Feedjiraのパース自体が失敗するのは許容する。フィルタ由来のSentry通知が無いことだけ確認する
-    end
+    normalizer = FeedNormalizer.new(xml, "https://example.com/feed.xml")
+    assert_equal xml, normalizer.send(:apply_pre_parse_filters, xml)
   end
+
   # #825: どの pre-parse フィルタも、巨大な文書を1回の正規表現で最後まで走査しないこと
   test "巨大な文書でも、どの pre-parse フィルタも Regexp.timeout を超えない" do
     items = "<item><title>日本語のタイトル&nbsp;</title><link>https://example.com/p?a=1&b=2</link>" \

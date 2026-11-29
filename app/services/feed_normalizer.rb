@@ -56,18 +56,18 @@ class FeedNormalizer
   private
 
   def ensure_utf8_encoding!
-    return if @raw_xml.encoding == Encoding::UTF_8
+    return if @raw_xml.encoding == Encoding::UTF_8 && @raw_xml.valid_encoding?
 
-    # HTTPレスポンスはASCII-8BIT（BINARY）で返ることがある。
-    # 実際のバイト列はほぼUTF-8なので、まずforce_encodingでUTF-8として解釈し、
-    # 不正なバイト列があればreplaceで除去する。
-    @raw_xml = @raw_xml.dup.force_encoding("UTF-8").encode("UTF-8", invalid: :replace, undef: :replace, replace: "")
+    # HTTPレスポンスはASCII-8BIT（BINARY）で返ることがある。また、charset=utf-8 を名乗りながら
+    # 不正なバイト列を含むこともある (#929)。どちらも実際のバイト列はほぼUTF-8なので、
+    # UTF-8として解釈し、不正なバイト列は除去する。
+    @raw_xml = @raw_xml.dup.force_encoding("UTF-8").scrub("")
   end
 
   # 先頭 (UTF-8 の BOM と ASCII の空白を無視) が "<" で始まるものだけをXMLとみなす。
   # Feedjira は JSON Feed もパースできるが、pre-parseフィルタはXML前提 (&amp; へのエスケープ等) なので
   # JSON に適用すると壊れる。また、エンコーディングが不正な文字列にmatch?を呼ぶとArgumentErrorになるので、
-  # その場合もフィルタ全体を適用しない
+  # その場合もフィルタ全体を適用しない (ensure_utf8_encoding! で除去済みのはずなので、保険)
   LOOKS_LIKE_XML = /\A﻿?[ \t\r\n]*</
 
   def looks_like_xml?(xml_content)
