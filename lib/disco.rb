@@ -42,10 +42,18 @@ module Disco
     def handle_response(response, channel)
       case response.status
       when 200..299
-        puts "[Disco:#{channel}] Message sent successfully"
+        log(:info, "[Disco:#{channel}] Message sent successfully")
       else
-        puts "[Disco:#{channel}] Error sending message: #{response.body}"
+        log(:warn, "[Disco:#{channel}] Error sending message: #{response.body}")
       end
+    end
+
+    # dyno の停止中などで STDOUT/STDERR の先が閉じていると、Logger も Errno::EPIPE を上げる。
+    # 投稿は終わっているので、ログが書けないだけでジョブを失敗させない
+    def log(level, message)
+      Rails.logger.public_send(level, message)
+    rescue IOError, SystemCallError
+      nil
     end
   end
 end
