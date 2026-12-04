@@ -480,4 +480,181 @@ class GraphqlTest < ActionDispatch::IntegrationTest
     assert_equal [ "createPawprint" ], event.properties["root_fields"]
     assert_equal true, event.properties["authenticated"]
   end
+
+  REQUEST_CHANNEL_FETCH_MUTATION = <<~GRAPHQL
+    mutation RequestChannelFetch($input: RequestChannelFetchInput!) {
+      requestChannelFetch(input: $input) {
+        channel {
+          id
+          title
+          feedUrl
+          lastItemsCheckedAt
+        }
+        enqueued
+        errors
+      }
+    }
+  GRAPHQL
+
+  describe "requestChannelFetch" do
+    setup do
+      @original_queue_adapter = ActiveJob::Base.queue_adapter
+      ActiveJob::Base.queue_adapter = :test
+      clear_enqueued_jobs
+    end
+
+    teardown do
+      ActiveJob::Base.queue_adapter = @original_queue_adapter
+    end
+
+    test "requestChannelFetch returns top-level error when unauthenticated" do
+      assert_no_enqueued_jobs(only: ChannelItemsUpdaterJob) do
+        post_graphql(
+          REQUEST_CHANNEL_FETCH_MUTATION,
+          variables: { input: { feedUrl: @channel.feed_url } }
+        )
+      end
+
+      body = JSON.parse(response.body)
+      assert_nil body.dig("data", "requestChannelFetch")
+      assert_equal [ "Authentication required" ], body["errors"].map { |e| e["message"] }
+    end
+
+    test "requestChannelFetch enqueues fetch job by feedUrl" do
+      checked_at = Time.zone.parse("2026-12-04 12:00:00")
+      @channel.update_column(:last_items_checked_at, checked_at)
+
+      assert_enqueued_with(job: ChannelItemsUpdaterJob, args: [ { channel_id: @channel.id } ]) do
+        post_graphql(
+          REQUEST_CHANNEL_FETCH_MUTATION,
+          variables: { input: { feedUrl: "  #{@channel.feed_url}  " } },
+          token: @plain
+        )
+      end
+
+      payload = JSON.parse(response.body).dig("data", "requestChannelFetch")
+      assert_equal true, payload["enqueued"]
+      assert_equal [], payload["errors"]
+      assert_equal @channel.id.to_s, payload.dig("channel", "id")
+      assert_equal @channel.title, payload.dig("channel", "title")
+      assert_equal @channel.feed_url, payload.dig("channel", "feedUrl")
+      assert_equal checked_at.iso8601, payload.dig("channel", "lastItemsCheckedAt")
+    end
+
+    test "requestChannelFetch enqueues fetch job by channelId" do
+      assert_enqueued_with(job: ChannelItemsUpdaterJob, args: [ { channel_id: @channel.id } ]) do
+        post_graphql(
+          REQUEST_CHANNEL_FETCH_MUTATION,
+          variables: { input: { channelId: @channel.id.to_s } },
+          token: @plain
+        )
+      end
+
+      payload = JSON.parse(response.body).dig("data", "requestChannelFetch")
+      assert_equal true, payload["enqueued"]
+      assert_equal [], payload["errors"]
+      assert_equal @channel.id.to_s, payload.dig("channel", "id")
+    end
+
+    test "requestChannelFetch succeeds when channelId and feedUrl match, and rejects mismatch" do
+      other_channel = create(:channel, feed_url: "https://example.com/other-feed.xml")
+
+      assert_enqueued_with(job: ChannelItemsUpdaterJob, args: [ { channel_id: @channel.id } ]) do
+        post_graphql(
+          REQUEST_CHANNEL_FETCH_MUTATION,
+          variables: { input: { channelId: @channel.id.to_s, feedUrl: @channel.feed_url } },
+          token: @plain
+        )
+      end
+
+      payload = JSON.parse(response.body).dig("data", "requestChannelFetch")
+      assert_equal true, payload["enqueued"]
+      assert_equal [], payload["errors"]
+
+      assert_no_enqueued_jobs(only: ChannelItemsUpdaterJob) do
+        post_graphql(
+          REQUEST_CHANNEL_FETCH_MUTATION,
+          variables: { input: { channelId: @channel.id.to_s, feedUrl: other_channel.feed_url } },
+          token: @plain
+        )
+      end
+
+      payload = JSON.parse(response.body).dig("data", "requestChannelFetch")
+      assert_equal false, payload["enqueued"]
+      assert_nil payload["channel"]
+      assert_equal [ "Channel not found" ], payload["errors"]
+    end
+
+    test "requestChannelFetch returns error when neither channelId nor feedUrl is given" do
+      [ {}, { channelId: "  ", feedUrl: "  " } ].each do |input|
+        assert_no_enqueued_jobs(only: ChannelItemsUpdaterJob) do
+          post_graphql(
+            REQUEST_CHANNEL_FETCH_MUTATION,
+            variables: { input: input },
+            token: @plain
+          )
+        end
+
+        payload = JSON.parse(response.body).dig("data", "requestChannelFetch")
+        assert_equal false, payload["enqueued"]
+        assert_nil payload["channel"]
+        assert_equal [ "channelId or feedUrl is required" ], payload["errors"]
+      end
+    end
+
+    test "requestChannelFetch returns Channel not found for unknown feedUrl or invalid channelId" do
+      [
+        { feedUrl: "https://example.com/missing.xml" },
+        { channelId: "99999999" },
+        { channelId: "not-an-id" }
+      ].each do |input|
+        assert_no_enqueued_jobs(only: ChannelItemsUpdaterJob) do
+          post_graphql(
+            REQUEST_CHANNEL_FETCH_MUTATION,
+            variables: { input: input },
+            token: @plain
+          )
+        end
+
+        payload = JSON.parse(response.body).dig("data", "requestChannelFetch")
+        assert_equal false, payload["enqueued"]
+        assert_nil payload["channel"]
+        assert_equal [ "Channel not found" ], payload["errors"]
+      end
+    end
+
+    test "requestChannelFetch does not enqueue stopped channels" do
+      stopped_channel = create(:channel, feed_url: "https://example.com/stopped.xml")
+      ChannelStopper.create!(channel: stopped_channel, reason: "Stopped")
+
+      assert_no_enqueued_jobs(only: ChannelItemsUpdaterJob) do
+        post_graphql(
+          REQUEST_CHANNEL_FETCH_MUTATION,
+          variables: { input: { feedUrl: stopped_channel.feed_url } },
+          token: @plain
+        )
+      end
+
+      payload = JSON.parse(response.body).dig("data", "requestChannelFetch")
+      assert_equal false, payload["enqueued"]
+      assert_nil payload["channel"]
+      assert_equal [ "Channel is stopped" ], payload["errors"]
+    end
+
+    test "requestChannelFetch records an Ahoy event" do
+      assert_difference "Ahoy::Event.where(name: 'graphql#execute').count", 1 do
+        post_graphql(
+          REQUEST_CHANNEL_FETCH_MUTATION,
+          variables: { input: { feedUrl: @channel.feed_url } },
+          token: @plain
+        )
+      end
+
+      event = Ahoy::Event.where(name: "graphql#execute").last
+      assert_equal @user.id, event.user_id
+      assert_equal "RequestChannelFetch", event.properties["operation_name"]
+      assert_equal [ "requestChannelFetch" ], event.properties["root_fields"]
+      assert_equal true, event.properties["authenticated"]
+    end
+  end
 end
