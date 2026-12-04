@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_10_02_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_043000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -202,6 +202,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_10_02_120000) do
     t.index ["channel_id"], name: "index_items_on_channel_id"
     t.index ["created_at", "channel_id"], name: "index_items_on_created_at_and_channel_id"
     t.index ["published_at"], name: "index_items_on_published_at"
+    t.index ["url"], name: "index_items_on_url", using: :hash
   end
 
   create_table "join_requests", force: :cascade do |t|
