@@ -8,12 +8,15 @@ class GraphqlTest < ActionDispatch::IntegrationTest
     @plain, @app_password = AppPassword.issue!(user: @user, name: "MacBook")
   end
 
-  def post_graphql(query, token: nil)
+  def post_graphql(query, variables: nil, token: nil)
     headers = { "Content-Type" => "application/json" }
     headers["Authorization"] = "Bearer #{token}" if token
 
+    payload = { query: query }
+    payload[:variables] = variables if variables
+
     post "/graphql",
-      params: { query: query }.to_json,
+      params: payload.to_json,
       headers: headers
   end
 
@@ -231,5 +234,250 @@ class GraphqlTest < ActionDispatch::IntegrationTest
     post_graphql(query, token: @plain)
     ids = JSON.parse(response.body).dig("data", "unreadItems").map { |i| i["id"] }
     assert_equal [], ids, "他人所有のChannelGroupから記事が取れてはいけない"
+  end
+
+  CREATE_PAWPRINT_MUTATION = <<~GRAPHQL
+    mutation CreatePawprint($input: CreatePawprintInput!) {
+      createPawprint(input: $input) {
+        pawprint {
+          id
+          memo
+          createdAt
+          item {
+            id
+            url
+          }
+        }
+        errors
+      }
+    }
+  GRAPHQL
+
+  test "createPawprint returns top-level error when unauthenticated" do
+    item = create(:item, channel: @channel, url: "https://example.com/unauth")
+
+    assert_no_difference "Pawprint.count" do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: item.url, memo: "hello" } }
+      )
+    end
+
+    body = JSON.parse(response.body)
+    assert_nil body.dig("data", "createPawprint")
+    assert_equal [ "Authentication required" ], body["errors"].map { |e| e["message"] }
+  end
+
+  test "createPawprint creates a pawprint by itemUrl with memo" do
+    item = create(:item, channel: @channel, url: "https://example.com/post-1")
+
+    assert_difference "Pawprint.count", 1 do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: item.url, memo: "Great article" } },
+        token: @plain
+      )
+    end
+
+    body = JSON.parse(response.body)
+    payload = body.dig("data", "createPawprint")
+    assert_equal [], payload["errors"]
+    assert_equal "Great article", payload.dig("pawprint", "memo")
+    assert_equal item.id.to_s, payload.dig("pawprint", "item", "id")
+    assert_equal item.url, payload.dig("pawprint", "item", "url")
+    assert_not_nil payload.dig("pawprint", "createdAt")
+  end
+
+  test "createPawprint creates a pawprint without memo" do
+    item = create(:item, channel: @channel, url: "https://example.com/post-2")
+
+    assert_difference "Pawprint.count", 1 do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: item.url } },
+        token: @plain
+      )
+    end
+
+    body = JSON.parse(response.body)
+    payload = body.dig("data", "createPawprint")
+    assert_equal [], payload["errors"]
+    assert_nil payload.dig("pawprint", "memo")
+    assert_nil @user.pawprints.find_by!(item: item).memo
+  end
+
+  test "createPawprint is idempotent and preserves existing memo when memo is omitted" do
+    item = create(:item, channel: @channel, url: "https://example.com/post-3")
+    existing = @user.paw(item, memo: "keep me")
+
+    assert_no_difference "Pawprint.count" do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: item.url } },
+        token: @plain
+      )
+    end
+
+    body = JSON.parse(response.body)
+    payload = body.dig("data", "createPawprint")
+    assert_equal [], payload["errors"]
+    assert_equal existing.id.to_s, payload.dig("pawprint", "id")
+    assert_equal "keep me", payload.dig("pawprint", "memo")
+    assert_equal "keep me", existing.reload.memo
+  end
+
+  test "createPawprint updates and clears memo when memo is specified on existing pawprint" do
+    item = create(:item, channel: @channel, url: "https://example.com/post-4")
+    existing = @user.paw(item, memo: "initial")
+
+    assert_no_difference "Pawprint.count" do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: item.url, memo: "updated" } },
+        token: @plain
+      )
+    end
+
+    payload = JSON.parse(response.body).dig("data", "createPawprint")
+    assert_equal [], payload["errors"]
+    assert_equal "updated", payload.dig("pawprint", "memo")
+    assert_equal "updated", existing.reload.memo
+
+    assert_no_difference "Pawprint.count" do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: item.url, memo: "" } },
+        token: @plain
+      )
+    end
+
+    payload = JSON.parse(response.body).dig("data", "createPawprint")
+    assert_equal [], payload["errors"]
+    assert_nil payload.dig("pawprint", "memo")
+    assert_nil existing.reload.memo
+  end
+
+  test "createPawprint returns validation error when memo exceeds 300 characters" do
+    item = create(:item, channel: @channel, url: "https://example.com/post-5")
+
+    assert_no_difference "Pawprint.count" do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: item.url, memo: "a" * 301 } },
+        token: @plain
+      )
+    end
+
+    payload = JSON.parse(response.body).dig("data", "createPawprint")
+    assert_nil payload["pawprint"]
+    assert_not_empty payload["errors"]
+  end
+
+  test "createPawprint returns error when itemUrl is not found" do
+    assert_no_difference "Pawprint.count" do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: "https://example.com/does-not-exist" } },
+        token: @plain
+      )
+    end
+
+    payload = JSON.parse(response.body).dig("data", "createPawprint")
+    assert_nil payload["pawprint"]
+    assert_equal [ "Item not found" ], payload["errors"]
+  end
+
+  test "createPawprint returns error when itemUrl is blank" do
+    assert_no_difference "Pawprint.count" do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: "   " } },
+        token: @plain
+      )
+    end
+
+    payload = JSON.parse(response.body).dig("data", "createPawprint")
+    assert_nil payload["pawprint"]
+    assert_equal [ "itemUrl can't be blank" ], payload["errors"]
+  end
+
+  test "createPawprint matches percent-encoded multibyte item URLs" do
+    item = create(:item, channel: @channel, url: "https://example.com/%E6%97%A5%E6%9C%AC%E8%AA%9E")
+
+    assert_difference "Pawprint.count", 1 do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: "https://example.com/日本語", memo: "decoded input" } },
+        token: @plain
+      )
+    end
+
+    payload = JSON.parse(response.body).dig("data", "createPawprint")
+    assert_equal [], payload["errors"]
+    assert_equal item.id.to_s, payload.dig("pawprint", "item", "id")
+    assert_equal "decoded input", payload.dig("pawprint", "memo")
+  end
+
+  test "createPawprint resolves duplicate URLs by pawprint, then subscription, then latest id" do
+    shared_url = "https://example.com/shared"
+    second_subscribed_channel = create(:channel)
+    @user.subscribe(second_subscribed_channel)
+    unsubscribed_channel = create(:channel)
+
+    subscribed_item = create(:item, channel: @channel, url: shared_url)
+    unsubscribed_newer_item = create(:item, channel: unsubscribed_channel, url: shared_url)
+
+    # 1. Prefers subscribed channel's item over newer unsubscribed channel's item
+    post_graphql(
+      CREATE_PAWPRINT_MUTATION,
+      variables: { input: { itemUrl: shared_url, memo: "from sub" } },
+      token: @plain
+    )
+    payload = JSON.parse(response.body).dig("data", "createPawprint")
+    assert_equal subscribed_item.id.to_s, payload.dig("pawprint", "item", "id")
+
+    # 2. Prefers already-pawprinted item over an even newer subscribed channel's item
+    newer_subscribed_item = create(:item, channel: second_subscribed_channel, url: shared_url)
+    assert_no_difference "Pawprint.count" do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: shared_url } },
+        token: @plain
+      )
+    end
+    payload = JSON.parse(response.body).dig("data", "createPawprint")
+    assert_equal subscribed_item.id.to_s, payload.dig("pawprint", "item", "id")
+    assert_equal "from sub", payload.dig("pawprint", "memo")
+    assert_not_equal newer_subscribed_item.id, subscribed_item.id
+
+    # 3. Falls back to latest id DESC when user subscribes to none of the matching channels
+    other_user = create(:user)
+    other_plain, = AppPassword.issue!(user: other_user, name: "CLI")
+    post_graphql(
+      CREATE_PAWPRINT_MUTATION,
+      variables: { input: { itemUrl: shared_url } },
+      token: other_plain
+    )
+    payload = JSON.parse(response.body).dig("data", "createPawprint")
+    assert_equal newer_subscribed_item.id.to_s, payload.dig("pawprint", "item", "id")
+    assert_operator newer_subscribed_item.id, :>, unsubscribed_newer_item.id
+  end
+
+  test "createPawprint records an Ahoy event" do
+    item = create(:item, channel: @channel, url: "https://example.com/ahoy")
+
+    assert_difference "Ahoy::Event.where(name: 'graphql#execute').count", 1 do
+      post_graphql(
+        CREATE_PAWPRINT_MUTATION,
+        variables: { input: { itemUrl: item.url } },
+        token: @plain
+      )
+    end
+
+    event = Ahoy::Event.where(name: "graphql#execute").last
+    assert_equal @user.id, event.user_id
+    assert_equal "CreatePawprint", event.properties["operation_name"]
+    assert_equal [ "createPawprint" ], event.properties["root_fields"]
+    assert_equal true, event.properties["authenticated"]
   end
 end
