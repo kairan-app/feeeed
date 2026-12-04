@@ -8,5 +8,6 @@ module Types
     field :feed_url, String, null: false
     field :site_url, String, null: true
     field :image_url, String, null: true
+    field :last_items_checked_at, GraphQL::Types::ISO8601DateTime, null: true
   end
 end
