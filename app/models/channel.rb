@@ -446,10 +446,11 @@ class Channel < ApplicationRecord
         image_url =
           if entry.respond_to?(:itunes_image) && entry.itunes_image
             entry.itunes_image
+          elsif guid.start_with?("yt:video:")
+            # YouTube は feed の media:thumbnail (hqdefault) より大きい maxresdefault を使う
+            "https://img.youtube.com/vi/%s/maxresdefault.jpg" % guid.sub("yt:video:", "")
           elsif entry.respond_to?(:image) && entry.image
             entry.image
-          elsif guid.start_with?("yt:video:")
-            "https://img.youtube.com/vi/%s/maxresdefault.jpg" % guid.sub("yt:video:", "")
           elsif !new_item
             # 保存済みのItemは、画像が見つからなかった場合も含めて取り直さない
             item.image_url
