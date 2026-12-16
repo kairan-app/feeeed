@@ -1,14 +1,15 @@
-//! Feedjira 4.0.2 の既定のパーサ順 (`Feedjira::Configuration#default_parsers`) と同じ判定をする。
+//! Feedjira 4.1.0 の既定のパーサ順 (`Feedjira::Configuration#default_parsers`) と同じ判定をする。
 //!
 //! 対応する Ruby の `able_to_parse?` (`bundle show feedjira` の `lib/feedjira/parser/*.rb`):
 //! - ITunesRSS: `xml.gsub(/<!\[CDATA\[.*?\]\]>/m, "")` してから `xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"` を探す
 //! - RSSFeedBurner: `(/<rss|<rdf/ =~ xml) && xml.include?("feedburner")`
+//! - RSSGoogleTrends: `xml.include?("<rss") && %r{xmlns:ht\s*=\s*["']https://trends\.google\.com/trend}.match?(xml)`
 //! - GoogleDocsAtom: `<id>https?://docs.google.com/...</id>`
 //! - AtomYoutube: `xml.include?('xmlns:yt="http://www.youtube.com/xml/schemas/2015"')`
 //! - AtomFeedBurner: `xml.include?("<feed") && xml.include?("Atom") && xml.include?("feedburner") && !(/<rss|<rdf/ =~ xml)`
 //! - AtomGoogleAlerts: `Atom.able_to_parse?(xml) && (%r{<id>tag:google\.com,2005:[^<]+/com\.google/alerts/} === xml)`
 //! - Atom: `%r{<feed[^>]+xmlns\s?=\s?["'](https?://www\.w3\.org/2005/Atom|http://purl\.org/atom/ns#)["'][^>]*>}`
-//! - RSS: `(/<rss|<rdf/ =~ xml) && !xml.include?("feedburner")`
+//! - RSS: `/<rss|<rdf/ =~ xml` (4.1.0 で feedburner の除外が無くなったが、RSSFeedBurner が先に拾うので結果は同じ)
 //! - JSONFeed: `json.include?("https://jsonfeed.org/version/") || json.include?('https:\/\/jsonfeed.org\/version\/')`
 
 use std::sync::LazyLock;
@@ -23,6 +24,9 @@ static ITUNES: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 static RSS_OR_RDF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<rss|<rdf").unwrap());
+static GOOGLE_TRENDS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"xmlns:ht\s*=\s*["']https://trends\.google\.com/trend"#).unwrap()
+});
 static GOOGLE_DOCS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"<id>https?://docs\.google\.com/.*</id>").unwrap());
 static ATOM: LazyLock<Regex> = LazyLock::new(|| {
@@ -31,7 +35,7 @@ static ATOM: LazyLock<Regex> = LazyLock::new(|| {
 static GOOGLE_ALERTS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"<id>tag:google\.com,2005:[^<]+/com\.google/alerts/").unwrap());
 
-/// Feedjira 4.0.2 の既定のパーサ順 (Feedjira::Configuration#default_parsers) と同じ判定をする。
+/// Feedjira 4.1.0 の既定のパーサ順 (Feedjira::Configuration#default_parsers) と同じ判定をする。
 pub fn detect_format(xml: &str) -> Option<FeedFormat> {
     let rss_or_rdf = RSS_OR_RDF.is_match(xml);
     let feedburner = xml.contains("feedburner");
@@ -40,6 +44,9 @@ pub fn detect_format(xml: &str) -> Option<FeedFormat> {
     }
     if rss_or_rdf && feedburner {
         return Some(FeedFormat::RssFeedburner);
+    }
+    if xml.contains("<rss") && GOOGLE_TRENDS.is_match(xml) {
+        return Some(FeedFormat::RssGoogleTrends);
     }
     if GOOGLE_DOCS.is_match(xml) {
         return Some(FeedFormat::GoogleDocsAtom);
@@ -57,7 +64,7 @@ pub fn detect_format(xml: &str) -> Option<FeedFormat> {
     if atom {
         return Some(FeedFormat::Atom);
     }
-    if rss_or_rdf && !feedburner {
+    if rss_or_rdf {
         return Some(FeedFormat::Rss);
     }
     if xml.contains("https://jsonfeed.org/version/")
@@ -84,6 +91,8 @@ mod tests {
             detect_format("<rss><channel>feedburner</channel></rss>"),
             Some(FeedFormat::RssFeedburner)
         );
+        let trends = r#"<rss xmlns:ht="https://trends.google.com/trending/rss"><channel/></rss>"#;
+        assert_eq!(detect_format(trends), Some(FeedFormat::RssGoogleTrends));
         let yt = r#"<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">"#;
         assert_eq!(detect_format(yt), Some(FeedFormat::AtomYoutube));
         let alerts = r#"<feed xmlns="http://www.w3.org/2005/Atom"><id>tag:google.com,2005:reader/user/1/state/com.google/alerts/2</id>"#;

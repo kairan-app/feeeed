@@ -556,6 +556,7 @@ mod tests {
         for format in [
             FeedFormat::RssFeedburner,
             FeedFormat::AtomFeedburner,
+            FeedFormat::RssGoogleTrends,
             FeedFormat::GoogleDocsAtom,
             FeedFormat::JsonFeed,
         ] {
