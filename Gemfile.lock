@@ -283,7 +283,7 @@ GEM
       timeout
     net-smtp (0.5.2)
       net-protocol
-    nio4r (2.7.5)
+    nio4r (2.8.1)
     nokogiri (1.19.8)
       mini_portile2 (~> 2.8.2)
       racc (~> 1.4)
@@ -335,7 +335,7 @@ GEM
     prism (2.3.0-x86_64-linux-musl)
     pstore (0.3.0)
     public_suffix (7.1.0)
-    puma (8.2.0)
+    puma (8.2.1)
       nio4r (~> 2.0)
     raabro (1.5.0)
     racc (1.8.1)
@@ -668,7 +668,7 @@ CHECKSUMS
   net-pop (0.1.2) sha256=848b4e982013c15b2f0382792268763b748cce91c9e91e36b0f27ed26420dff3
   net-protocol (0.4.0) sha256=f9f90c8c6f64794a45160bf422177a336db12809de3beeeaa26b88fcd2e8c853
   net-smtp (0.5.2) sha256=35103cc04d6b2d94632f9928ede07483c24b70b9c0db1f231fea43909b678f3c
-  nio4r (2.7.5) sha256=6c90168e48fb5f8e768419c93abb94ba2b892a1d0602cb06eef16d8b7df1dca1
+  nio4r (2.8.1) sha256=7ca970108771a5e390395774201714678765f8f7d887dfdc460c517cad465709
   nokogiri (1.19.8) sha256=b0ad8493e2cadfa57aa0491661e163290e1620666d696b3ef046e1cf8e9c3f00
   nokogiri (1.19.8-aarch64-linux-gnu) sha256=c301c4dc485e4d58d4218dc96aa56f2188f991e93664075a4e00d9746f4a20f1
   nokogiri (1.19.8-aarch64-linux-musl) sha256=b3adee0e42c494872e50f0ad77182a6b158c6ca40c426d7921e997319f54a51c
@@ -704,7 +704,7 @@ CHECKSUMS
   prism (2.3.0-x86_64-linux-musl) sha256=e431e11aa598aef88563449db6f58bb60217634be1721f662af8d8a3e4d4261c
   pstore (0.3.0) sha256=97888d57cdc8b99b3587dde5e1d01fc5ca4a9124dfeb2afb84e3dd982e78f829
   public_suffix (7.1.0) sha256=065ce917c650e71ed3b79f29f950cc64bcec8bf360baf664e0d850a8f3d79db9
-  puma (8.2.0) sha256=236da0618bbdfeca3e386cbe62ec186f712ec6f1227a8569a531392dcd9f8fde
+  puma (8.2.1) sha256=cc7dd32aa23331099407b3337600bc6e51612e6f7a0cc7d413f0e1e1fafed7b0
   raabro (1.5.0) sha256=3f998a7bc84f9c84df3ab580634d2e0a5bda4f0841168d56035f529c9877440a
   racc (1.8.1) sha256=4a7f6929691dbec8b5209a0b373bc2614882b55fc5d2e447a21aaa691303d62f
   rack (3.2.9) sha256=8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc
