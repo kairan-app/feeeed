@@ -99,6 +99,7 @@ class Pawprint < ApplicationRecord
 
   def capture_sync_delete_target
     return unless PawprintSyncClient.enabled?
+    return if destroyed_by_user_deletion?
 
     @sync_delete_target = {
       user_id: user_id,
@@ -112,5 +113,11 @@ class Pawprint < ApplicationRecord
     return if @sync_delete_target.blank?
 
     PawprintSyncJob.perform_later(action: "delete", **@sync_delete_target)
+  end
+
+  # 退会 (User の dependent: :destroy) による削除か。
+  # 退会しても Kenbun に移した記録は残したいので、このときは削除を伝えない
+  def destroyed_by_user_deletion?
+    destroyed_by_association&.active_record == User
   end
 end
