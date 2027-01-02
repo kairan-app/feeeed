@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 pub enum FeedFormat {
     ItunesRss,
     RssFeedburner,
+    RssGoogleTrends,
     GoogleDocsAtom,
     AtomYoutube,
     AtomFeedburner,

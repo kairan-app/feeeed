@@ -5,6 +5,7 @@ class FetcherGolden
   FORMATS = {
     "Feedjira::Parser::ITunesRSS" => "itunes_rss",
     "Feedjira::Parser::RSSFeedBurner" => "rss_feedburner",
+    "Feedjira::Parser::RSSGoogleTrends" => "rss_google_trends",
     "Feedjira::Parser::GoogleDocsAtom" => "google_docs_atom",
     "Feedjira::Parser::AtomYoutube" => "atom_youtube",
     "Feedjira::Parser::AtomFeedBurner" => "atom_feedburner",

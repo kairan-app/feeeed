@@ -32,7 +32,7 @@
       "data": {
         "summary": null,
         "itunes_subtitle": null,
-        "enclosure_url": null,
+        "enclosure_url": "https://example.com/a.mp3?x=1&y=2",
         "enclosure_type": null
       }
     },

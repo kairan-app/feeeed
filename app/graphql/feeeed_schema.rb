@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class FeeeedSchema < GraphQL::Schema
+  mutation(Types::MutationType)
   query(Types::QueryType)
 
   # For batch-loading (see https://graphql-ruby.org/dataloader/overview.html)

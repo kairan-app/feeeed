@@ -1,4 +1,4 @@
-//! Feedjira 4.0.2 の各クラスの `element` / `elements` 宣言を、宣言順のまま写したもの。
+//! Feedjira 4.1.0 の各クラスの `element` / `elements` 宣言を、宣言順のまま写したもの。
 //! 使わない値のルールも、文脈の切り替えと「最初の1回」の判定に効くものは残す。
 //! `include` で共有している宣言はマクロにまとめ、追加のルールを引数で受け取って1つの配列にする。
 //!
@@ -40,7 +40,9 @@ pub static GUID: Class = Class {
     attr_fields: &[("isPermaLink", "is_perma_link")],
 };
 
-/// RSSEntryUtilities の宣言 (enclosure → image を除く) + 追加のルール
+/// RSSEntryUtilities の宣言 (enclosure → image / enclosure_url を除く) + 追加のルール。
+/// enclosure の2つは ITunesRSSItem が `top_level_elements["enclosure"].clear` で消すので、
+/// RSS_ENTRY / RSS_FEEDBURNER_ENTRY の追加のルールに書く
 macro_rules! rss_entry_rules {
     ($($extra:expr),* $(,)?) => {
         &[
@@ -65,6 +67,8 @@ macro_rules! rss_entry_rules {
             Text { name: "dc:identifier", with: &[], field: "dc_identifier", setter: Plain },
             Attr { name: "media:thumbnail", with: &[], attr: "url", field: "image", setter: Plain },
             Attr { name: "media:content", with: &[], attr: "url", field: "image", setter: Plain },
+            Attr { name: "media:thumbnail", with: &[], attr: "url", field: "media_thumbnail_url", setter: Plain },
+            Attr { name: "media:content", with: &[], attr: "url", field: "media_content_url", setter: Plain },
             Text { name: "comments", with: &[], field: "comments", setter: Plain },
             $($extra),*
         ]
@@ -213,13 +217,22 @@ macro_rules! atom_feed_rules {
 // ---- RSS ----
 
 pub static RSS_ENTRY: Class = Class {
-    rules: rss_entry_rules!(Attr {
-        name: "enclosure",
-        with: &[],
-        attr: "url",
-        field: "image",
-        setter: Plain
-    }),
+    rules: rss_entry_rules!(
+        Attr {
+            name: "enclosure",
+            with: &[],
+            attr: "url",
+            field: "image",
+            setter: Plain
+        },
+        Attr {
+            name: "enclosure",
+            with: &[],
+            attr: "url",
+            field: "enclosure_url",
+            setter: Plain
+        },
+    ),
     value_field: None,
     attr_fields: NO_ATTRS,
 };
@@ -237,6 +250,13 @@ pub static RSS_FEEDBURNER_ENTRY: Class = Class {
             with: &[],
             attr: "url",
             field: "image",
+            setter: Plain
+        },
+        Attr {
+            name: "enclosure",
+            with: &[],
+            attr: "url",
+            field: "enclosure_url",
             setter: Plain
         },
         Text {
@@ -781,6 +801,13 @@ pub static YOUTUBE_ENTRY: Class = Class {
             with: &[],
             attr: "url",
             field: "media_url",
+            setter: Plain
+        },
+        Attr {
+            name: "media:thumbnail",
+            with: &[],
+            attr: "url",
+            field: "image",
             setter: Plain
         },
         Attr {

@@ -7,6 +7,10 @@ class Pawprint < ApplicationRecord
   validates :memo, length: { maximum: 300 }
 
   after_create_commit { PawprintCreationNotifierJob.perform_later(self.id) }
+  after_create_commit :enqueue_sync_create
+  after_update_commit :enqueue_sync_update, if: :saved_change_to_memo?
+  before_destroy :capture_sync_delete_target
+  after_destroy_commit :enqueue_sync_delete
 
   # トップページ用のスコープ
   scope :recent_with_associations, -> {
@@ -75,5 +79,38 @@ class Pawprint < ApplicationRecord
     end
 
     block
+  end
+
+  private
+
+  def enqueue_sync_create
+    enqueue_sync_upsert
+  end
+
+  def enqueue_sync_update
+    enqueue_sync_upsert
+  end
+
+  def enqueue_sync_upsert
+    return unless PawprintSyncClient.enabled?
+
+    PawprintSyncJob.perform_later(action: "upsert", pawprint_id: id)
+  end
+
+  def capture_sync_delete_target
+    return unless PawprintSyncClient.enabled?
+
+    @sync_delete_target = {
+      user_id: user_id,
+      google_sub: user&.google_guid,
+      item_url: item&.url
+    }
+  end
+
+  def enqueue_sync_delete
+    return unless PawprintSyncClient.enabled?
+    return if @sync_delete_target.blank?
+
+    PawprintSyncJob.perform_later(action: "delete", **@sync_delete_target)
   end
 end

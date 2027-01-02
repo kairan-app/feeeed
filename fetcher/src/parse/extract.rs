@@ -28,7 +28,7 @@ pub struct RawEntry {
     pub image: Option<String>,
     pub enclosure_url: Option<String>,
     pub enclosure_type: Option<String>,
-    /// ITunesRSSItem のとき true (Rails の `respond_to?(:enclosure_url)` / `respond_to?(:itunes_image)`)
+    /// ITunesRSSItem のとき true (Rails の `respond_to?(:itunes_image)`)
     pub is_itunes_item: bool,
 }
 
@@ -64,7 +64,9 @@ fn class_for(format: FeedFormat) -> Option<&'static Class> {
         FeedFormat::AtomGoogleAlerts => &classes::GOOGLE_ALERTS,
         FeedFormat::Atom => &classes::ATOM,
         FeedFormat::Rss => &classes::RSS,
-        FeedFormat::GoogleDocsAtom | FeedFormat::JsonFeed => return None,
+        FeedFormat::RssGoogleTrends | FeedFormat::GoogleDocsAtom | FeedFormat::JsonFeed => {
+            return None;
+        }
     })
 }
 
@@ -258,6 +260,33 @@ mod tests {
         assert_eq!(e.enclosure_url.as_deref(), Some("https://e/1.mp3"));
         assert_eq!(e.enclosure_type.as_deref(), Some("audio/mpeg"));
         assert_eq!(e.itunes_subtitle.as_deref(), Some("s"));
+    }
+
+    #[test]
+    fn rss_item_enclosure_is_both_an_image_and_enclosure_url() {
+        // Feedjira 4.1.0 で RSSEntryUtilities に enclosure → enclosure_url が増えた
+        let xml = r#"<rss><channel>
+            <item><enclosure url="https://e/1.mp3" type="audio/mpeg"/></item>
+        </channel></rss>"#;
+        let e = &parse_feed(xml).unwrap().entries[0];
+        assert!(!e.is_itunes_item);
+        assert_eq!(e.image.as_deref(), Some("https://e/1.mp3"));
+        assert_eq!(e.enclosure_url.as_deref(), Some("https://e/1.mp3"));
+        assert_eq!(e.enclosure_type, None);
+    }
+
+    #[test]
+    fn youtube_entry_thumbnail_is_an_image() {
+        // Feedjira 4.1.0 で AtomYoutubeEntry に media:thumbnail → image が増えた
+        let xml = r#"<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+            <entry><id>yt:video:abc</id><link rel="alternate" href="https://www.youtube.com/watch?v=abc"/>
+            <media:group><media:thumbnail url="https://i1.ytimg.com/vi/abc/hqdefault.jpg" width="480" height="360"/></media:group></entry>
+        </feed>"#;
+        let e = &parse_feed(xml).unwrap().entries[0];
+        assert_eq!(
+            e.image.as_deref(),
+            Some("https://i1.ytimg.com/vi/abc/hqdefault.jpg")
+        );
     }
 
     #[test]

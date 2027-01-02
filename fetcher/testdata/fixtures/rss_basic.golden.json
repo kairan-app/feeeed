@@ -30,7 +30,7 @@
       "data": {
         "summary": null,
         "itunes_subtitle": null,
-        "enclosure_url": null,
+        "enclosure_url": "https://example.com/2.png",
         "enclosure_type": null
       }
     },

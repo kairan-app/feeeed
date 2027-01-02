@@ -83,13 +83,7 @@ pub fn draft_entries(feed: &RawFeed, site_url: Option<&str>) -> (Vec<EntryDraft>
     let mut skipped = Vec::new();
     for entry in entries {
         let url = opt_presence(entry.url.as_deref())
-            .or_else(|| {
-                if entry.is_itunes_item {
-                    opt_presence(entry.enclosure_url.as_deref())
-                } else {
-                    None
-                }
-            })
+            .or_else(|| opt_presence(entry.enclosure_url.as_deref()))
             .or_else(|| opt_presence(site_url));
         let Some(url) = url else {
             skipped.push(Skipped {
@@ -114,10 +108,11 @@ pub fn draft_entries(feed: &RawFeed, site_url: Option<&str>) -> (Vec<EntryDraft>
 
         let image = if let Some(img) = entry.itunes_image.clone().filter(|_| entry.is_itunes_item) {
             ImageCandidate::Direct(img)
+        } else if let Some(id) = guid.strip_prefix("yt:video:") {
+            // YouTube は feed の media:thumbnail (hqdefault) より大きい maxresdefault を使う
+            ImageCandidate::Direct(format!("https://img.youtube.com/vi/{id}/maxresdefault.jpg"))
         } else if let Some(img) = entry.image.clone() {
             ImageCandidate::Direct(img)
-        } else if let Some(id) = guid.strip_prefix("yt:video:") {
-            ImageCandidate::Direct(format!("https://img.youtube.com/vi/{id}/maxresdefault.jpg"))
         } else {
             ImageCandidate::NeedsOgp
         };
@@ -260,6 +255,45 @@ mod tests {
         let (drafts, _) = draft_entries(&feed, None);
         assert_eq!(drafts[0].guid, "https://e.com/1");
         assert_eq!(drafts[0].raw_entry_id, None);
+    }
+
+    fn rss_feed(entries: Vec<crate::parse::extract::RawEntry>) -> RawFeed {
+        RawFeed {
+            format: crate::model::FeedFormat::Rss,
+            title: None,
+            description: None,
+            url: None,
+            links: vec![],
+            itunes_image: None,
+            entries,
+        }
+    }
+
+    #[test]
+    fn enclosure_url_is_the_url_fallback_for_any_rss_entry() {
+        // Rails の `entry.respond_to?(:enclosure_url)` は Feedjira 4.1.0 から RSS の entry でも true
+        let feed = rss_feed(vec![crate::parse::extract::RawEntry {
+            entry_id: Some("g1".into()),
+            enclosure_url: Some("https://e/1.mp3".into()),
+            ..Default::default()
+        }]);
+        let (drafts, _) = draft_entries(&feed, Some("https://e/"));
+        assert_eq!(drafts[0].url, "https://e/1.mp3");
+    }
+
+    #[test]
+    fn youtube_entry_uses_maxresdefault_over_feed_thumbnail() {
+        let feed = rss_feed(vec![crate::parse::extract::RawEntry {
+            entry_id: Some("yt:video:abc".into()),
+            url: Some("https://www.youtube.com/watch?v=abc".into()),
+            image: Some("https://i1.ytimg.com/vi/abc/hqdefault.jpg".into()),
+            ..Default::default()
+        }]);
+        let (drafts, _) = draft_entries(&feed, None);
+        assert!(matches!(
+            &drafts[0].image,
+            ImageCandidate::Direct(url) if url == "https://img.youtube.com/vi/abc/maxresdefault.jpg"
+        ));
     }
 
     #[test]
