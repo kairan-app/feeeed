@@ -57,12 +57,24 @@ class PawprintSyncJobTest < ActiveJob::TestCase
     end
   end
 
-  test "destroying user cascades cleanly without raising in after_destroy_commit" do
+  test "destroying user does not enqueue delete so that synced records remain" do
     @user.pawprints.create!(item: @item, memo: "bye")
     clear_enqueued_jobs
 
-    assert_nothing_raised do
+    assert_no_enqueued_jobs(only: PawprintSyncJob) do
       @user.destroy!
+    end
+  end
+
+  test "destroying item still enqueues delete" do
+    @user.pawprints.create!(item: @item, memo: "bye")
+    clear_enqueued_jobs
+
+    assert_enqueued_with(
+      job: PawprintSyncJob,
+      args: [ { action: "delete", user_id: @user.id, google_sub: "google-sub-456", item_url: "https://example.com/entry/1" } ]
+    ) do
+      @item.destroy!
     end
   end
 
