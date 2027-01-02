@@ -1,5 +1,15 @@
 <section>
-  <h2 class="text-2xl font-bold mb-4">My Subscriptions</h2>
+  <div class="flex items-center justify-between gap-4 mb-4">
+    <h2 class="text-2xl font-bold">My Subscriptions</h2>
+    <% if @subscriptions.any? %>
+      <%= link_to my_subscriptions_opml_path,
+          class: "inline-flex items-center gap-1.5 px-3 py-1.5 text-sm border border-slate-500 rounded-xs bg-slate-100 hover:bg-slate-200",
+          data: { turbo: false } do %>
+        <span class="material-symbols-outlined text-[18px]">download</span>
+        <span>Export OPML</span>
+      <% end %>
+    <% end %>
+  </div>
 
   <%# Tags Section %>
   <div class="mb-8">

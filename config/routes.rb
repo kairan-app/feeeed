@@ -117,6 +117,8 @@ Rails.application.routes.draw do
                                                    constraints: { year: /\d{4}/ }
   get    "/my/subscriptions",                      to: "my/subscriptions#index",
                                                    as: "my_subscriptions"
+  get    "/my/subscriptions/opml",                 to: "my/subscriptions/opml#show",
+                                                   as: "my_subscriptions_opml"
   patch  "/my/subscriptions/:id",                  to: "my/subscriptions#update",
                                                    as: "my_subscription"
   post   "/my/subscription_tags",                  to: "my/subscription_tags#create",
