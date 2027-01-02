@@ -124,6 +124,29 @@ class OpmlExporterTest < ActiveSupport::TestCase
     assert_equal "Line1 & Line2 <tag>", node["description"]
   end
 
+  test "strips Unicode noncharacters that are invalid in XML 1.0" do
+    user = create(:user)
+    user.subscribe(create(:channel, title: "A\u{FFFE}B\u{FFFF}C", feed_url: "https://example.com/feed.xml"))
+
+    doc = Nokogiri::XML(OpmlExporter.export(user)) { |config| config.strict }
+
+    assert_equal "ABC", doc.at_xpath("//outline[@type='rss']")["title"]
+  end
+
+  test "keeps a subscription tagged only with another user's tag, without exposing that tag" do
+    user = create(:user)
+    other_tag = create(:user).subscription_tags.create!(name: "Other's Tag")
+    channel = create(:channel, feed_url: "https://example.com/feed.xml")
+    subscription = Subscription.create!(user: user, channel: channel)
+    subscription.subscription_tags << other_tag
+
+    xml = OpmlExporter.export(user)
+    doc = Nokogiri::XML(xml) { |config| config.strict }
+
+    assert_equal [ "https://example.com/feed.xml" ], doc.xpath("/opml/body/outline/@xmlUrl").map(&:value)
+    assert_not_includes xml, other_tag.name
+  end
+
   test "produces valid OPML with empty body when user has no subscriptions" do
     user = create(:user)
     xml = OpmlExporter.export(user)

@@ -1,5 +1,5 @@
 class OpmlExporter
-  ILLEGAL_XML_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/
+  ILLEGAL_XML_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFE\uFFFF]/
 
   def self.export(user)
     new(user).export
@@ -53,10 +53,13 @@ class OpmlExporter
     untagged = []
 
     subscriptions.each do |subscription|
-      if subscription.subscription_tags.empty?
+      # 本人のタグだけを見る。他人のタグしか付いていない購読も、タグ無しとして必ず書き出す
+      own_tags = subscription.subscription_tags.select { |tag| tag.user_id == @user.id }
+
+      if own_tags.empty?
         untagged << subscription
       else
-        subscription.subscription_tags.each do |tag|
+        own_tags.each do |tag|
           by_tag_id[tag.id] << subscription
         end
       end
